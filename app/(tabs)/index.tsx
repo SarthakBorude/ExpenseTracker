@@ -1,6 +1,10 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import AiInsightsCard from '@/components/AiInsightsCard';
+import SearchFilterBar, { Filters } from '@/components/SearchFilterBar';
+import { ALL_DEFAULT_CATEGORIES, Category, getAllCategories } from '@/constants/categories';
+import * as database from '@/services/database';
+import { Expense } from '@/types/expense';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -11,134 +15,63 @@ import {
   View,
 } from 'react-native';
 
-const EXPENSES_KEY = '@expenses_tracker';
-const INCOME_KEY = '@monthly_income';
-
 export default function HomeScreen() {
-  const [expenses, setExpenses] = useState([]);
+  const [transactions, setTransactions] = useState<Expense[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [income, setIncome] = useState(20000);
+  const [allCategories, setAllCategories] = useState<Category[]>(ALL_DEFAULT_CATEGORIES);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filters, setFilters] = useState<Filters>({
+    dateFrom: null,
+    dateTo: null,
+    amountMin: '',
+    amountMax: '',
+  });
 
-  const totalExpense = expenses.reduce((sum, e) => sum + e.amount, 0);
-  const balance = income - totalExpense;
+  // Compute income/expense/balance from actual transactions
+  const totalIncome = transactions
+    .filter((t) => t.type === 'income')
+    .reduce((sum, t) => sum + t.amount, 0);
+  const totalExpense = transactions
+    .filter((t) => t.type === 'expense' || !t.type)
+    .reduce((sum, t) => sum + t.amount, 0);
+  const balance = totalIncome - totalExpense;
 
-  const params = useLocalSearchParams();
-
-  // Load expenses from AsyncStorage
-  const loadExpenses = useCallback(async () => {
+  // Load all transactions from SQLite
+  const loadData = useCallback(async () => {
     try {
-      const storedExpenses = await AsyncStorage.getItem(EXPENSES_KEY);
-      if (storedExpenses) {
-        setExpenses(JSON.parse(storedExpenses));
-      }
-      
-      // Also load income
-      const storedIncome = await AsyncStorage.getItem(INCOME_KEY);
-      if (storedIncome) {
-        setIncome(Number(storedIncome));
-      } else {
-        setIncome(20000); // default
-      }
+      const all = await database.getAllTransactions();
+      setTransactions(all);
     } catch (error) {
-      console.error('Failed to load expenses:', error);
+      console.error('Failed to load transactions:', error);
     } finally {
       setIsLoading(false);
     }
-  }, []);
 
-  // Load expenses on mount and when screen focuses
-  useEffect(() => {
-    loadExpenses();
-  }, [loadExpenses]);
+    getAllCategories().then(setAllCategories);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
-      loadExpenses();
-    }, [loadExpenses])
+      loadData();
+    }, [loadData])
   );
 
-  // Save expenses to AsyncStorage
-  const saveExpenses = useCallback(async (newExpenses: any[]) => {
-    try {
-      await AsyncStorage.setItem(EXPENSES_KEY, JSON.stringify(newExpenses));
-    } catch (error) {
-      console.error('Failed to save expenses:', error);
-    }
-  }, []);
-
-  // Handle new expense from params
-  useEffect(() => {
-    if (!params?.id || !params?.title || !params?.amount) return;
-
-    const parsedAmount = Number(params.amount);
-    if (isNaN(parsedAmount)) return;
-
-    setExpenses(prev => {
-      // Check if this is an edit (expense with id already exists)
-      const existingIndex = prev.findIndex(e => e.id === params.id);
-      
-      if (existingIndex !== -1) {
-        // Update existing expense
-        const updated = [...prev];
-        updated[existingIndex] = {
-          id: params.id as string,
-          title: params.title as string,
-          amount: parsedAmount,
-          date: params.date as string,
-          time: params.time as string,
-          note: params.note as string,
-        };
-        saveExpenses(updated);
-        return updated;
-      } else {
-        // Add new expense
-        const newExpense = {
-          id: params.id as string,
-          title: params.title as string,
-          amount: parsedAmount,
-          date: params.date as string,
-          time: params.time as string,
-          note: params.note as string,
-        };
-        
-        const updated = [newExpense, ...prev];
-        saveExpenses(updated);
-        return updated;
-      }
-    });
-
-    // Clear params after adding/editing
-    setTimeout(() => {
-      router.setParams({
-        id: undefined,
-        title: undefined,
-        amount: undefined,
-        date: undefined,
-        time: undefined,
-        note: undefined,
-      });
-    }, 100);
-  }, [params?.id, saveExpenses]);
-
-  // Delete expense
-  const handleDeleteExpense = (id: string) => {
+  // Delete transaction
+  const handleDelete = (id: number) => {
     Alert.alert(
-      'Delete Expense',
-      'Are you sure you want to delete this expense?',
+      'Delete Transaction',
+      'Are you sure you want to delete this?',
       [
-        {
-          text: 'Cancel',
-          onPress: () => {},
-          style: 'cancel',
-        },
+        { text: 'Cancel', style: 'cancel' },
         {
           text: 'Delete',
-          onPress: () => {
-            setExpenses(prev => {
-              const updated = prev.filter(e => e.id !== id);
-              saveExpenses(updated);
-              return updated;
-            });
+          onPress: async () => {
+            try {
+              await database.deleteExpense(id);
+              setTransactions(prev => prev.filter(e => e.id !== id));
+            } catch (error) {
+              console.error('Failed to delete:', error);
+            }
           },
           style: 'destructive',
         },
@@ -146,39 +79,37 @@ export default function HomeScreen() {
     );
   };
 
-  // Edit expense
-  const handleEditExpense = (expense: any) => {
+  // Edit transaction
+  const handleEdit = (t: Expense) => {
     router.push({
       pathname: '/edit-expense',
       params: {
-        id: expense.id,
-        title: expense.title,
-        amount: expense.amount.toString(),
-        date: expense.date,
-        time: expense.time,
-        note: expense.note || '',
+        id: t.id.toString(),
+        type: t.type || 'expense',
+        title: t.title,
+        amount: t.amount.toString(),
+        date: t.date,
+        time: t.time,
+        note: t.note || '',
+        category: t.category || '',
       },
     });
   };
 
-  // Group expenses by month
-  const groupExpensesByMonth = useCallback((expensesList: any[]) => {
-    const grouped: { [key: string]: any[] } = {};
+  // Group by month
+  const groupByMonth = useCallback((list: Expense[]) => {
+    const grouped: { [key: string]: Expense[] } = {};
 
-    expensesList.forEach((expense) => {
-      const date = new Date(expense.date || new Date());
+    list.forEach((t) => {
+      const date = new Date(t.date || new Date());
       const monthKey = date.toLocaleDateString('en-US', {
         year: 'numeric',
         month: 'long',
       });
-
-      if (!grouped[monthKey]) {
-        grouped[monthKey] = [];
-      }
-      grouped[monthKey].push(expense);
+      if (!grouped[monthKey]) grouped[monthKey] = [];
+      grouped[monthKey].push(t);
     });
 
-    // Convert to array and sort by date descending
     return Object.entries(grouped)
       .map(([month, items]) => ({
         month,
@@ -193,8 +124,43 @@ export default function HomeScreen() {
       );
   }, []);
 
-  const groupedExpenses = useMemo(() => groupExpensesByMonth(expenses), [expenses, groupExpensesByMonth]);
+  // Apply search and filters
+  const filtered = useMemo(() => {
+    return transactions.filter((t) => {
+      if (searchQuery.trim()) {
+        const query = searchQuery.toLowerCase();
+        const titleMatch = t.title?.toLowerCase().includes(query);
+        const noteMatch = t.note?.toLowerCase().includes(query);
+        const cat = allCategories.find((c) => c.id === t.category);
+        const catMatch = cat?.name.toLowerCase().includes(query);
+        if (!titleMatch && !noteMatch && !catMatch) return false;
+      }
 
+      if (filters.dateFrom) {
+        const d = new Date(t.date);
+        const from = new Date(filters.dateFrom);
+        from.setHours(0, 0, 0, 0);
+        if (d < from) return false;
+      }
+      if (filters.dateTo) {
+        const d = new Date(t.date);
+        const to = new Date(filters.dateTo);
+        to.setHours(23, 59, 59, 999);
+        if (d > to) return false;
+      }
+      if (filters.amountMin) {
+        const min = Number(filters.amountMin);
+        if (!isNaN(min) && t.amount < min) return false;
+      }
+      if (filters.amountMax) {
+        const max = Number(filters.amountMax);
+        if (!isNaN(max) && t.amount > max) return false;
+      }
+      return true;
+    });
+  }, [transactions, searchQuery, filters, allCategories]);
+
+  const grouped = useMemo(() => groupByMonth(filtered), [filtered, groupByMonth]);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -205,18 +171,22 @@ export default function HomeScreen() {
 
             <View style={styles.balanceCard}>
               <Text style={styles.balanceLabel}>Total Balance</Text>
-              <Text style={styles.balanceAmount}>₹{balance}</Text>
+              <Text style={styles.balanceAmount}>₹{balance.toLocaleString('en-IN')}</Text>
             </View>
 
             <View style={styles.row}>
               <View style={[styles.box, { backgroundColor: '#d1fae5' }]}>
                 <Text style={styles.boxLabel}>Income</Text>
-                <Text style={styles.boxAmount}>₹{income}</Text>
+                <Text style={[styles.boxAmount, { color: '#059669' }]}>
+                  ₹{totalIncome.toLocaleString('en-IN')}
+                </Text>
               </View>
 
               <View style={[styles.box, { backgroundColor: '#fee2e2' }]}>
                 <Text style={styles.boxLabel}>Expense</Text>
-                <Text style={styles.boxAmount}>₹{totalExpense}</Text>
+                <Text style={[styles.boxAmount, { color: '#ef4444' }]}>
+                  ₹{totalExpense.toLocaleString('en-IN')}
+                </Text>
               </View>
             </View>
 
@@ -224,50 +194,89 @@ export default function HomeScreen() {
               style={styles.button}
               onPress={() => router.push('/add-expense')}
             >
-              <Text style={styles.buttonText}>+ Add Expense</Text>
+              <Text style={styles.buttonText}>+ Add Transaction</Text>
             </TouchableOpacity>
 
-            <Text style={styles.sectionTitle}>Recent Transactions</Text>
+            <AiInsightsCard />
+
+            <SearchFilterBar
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              filters={filters}
+              onFiltersChange={setFilters}
+            />
+
+            <Text style={styles.sectionTitle}>
+              {searchQuery || filters.dateFrom || filters.dateTo || filters.amountMin || filters.amountMax
+                ? `Results (${filtered.length})`
+                : 'Recent Transactions'}
+            </Text>
           </>
         }
-        data={groupedExpenses}
+        data={grouped}
         keyExtractor={(item) => item.month}
         renderItem={({ item: monthGroup }) => (
           <>
             <Text style={styles.monthSeparator}>{monthGroup.month}</Text>
-            {monthGroup.items.map((expense) => (
-              <TouchableOpacity
-                key={expense.id}
-                style={styles.transaction}
-                onPress={() => handleEditExpense(expense)}
-                onLongPress={() => handleDeleteExpense(expense.id)}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.transactionTitle}>{expense.title}</Text>
-                  {expense.date && (
-                    <Text style={styles.transactionDate}>
-                      {new Date(expense.date).toLocaleDateString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                      })}
-                      {expense.time && ` • ${expense.time}`}
+            {monthGroup.items.map((t) => {
+              const isIncome = t.type === 'income';
+              const cat = allCategories.find((c) => c.id === t.category);
+              return (
+                <TouchableOpacity
+                  key={t.id}
+                  style={[
+                    styles.transaction,
+                    isIncome && styles.transactionIncome,
+                  ]}
+                  onPress={() => handleEdit(t)}
+                  onLongPress={() => handleDelete(t.id)}
+                >
+                  <View style={styles.transactionLeft}>
+                    {cat ? (
+                      <View style={[styles.categoryDot, { backgroundColor: cat.color + '20' }]}>
+                        <Text style={styles.categoryDotIcon}>{cat.icon}</Text>
+                      </View>
+                    ) : null}
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.transactionTitle}>{t.title}</Text>
+                      <Text style={styles.transactionDate}>
+                        {[
+                          cat?.name,
+                          t.date ? new Date(t.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '',
+                          t.time,
+                        ].filter(Boolean).join(' • ')}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.transactionActions}>
+                    <Text style={[
+                      styles.transactionAmount,
+                      { color: isIncome ? '#059669' : '#ef4444' },
+                    ]}>
+                      {isIncome ? '+' : '-'} ₹{t.amount.toLocaleString('en-IN')}
                     </Text>
-                  )}
-                </View>
-                <View style={styles.transactionActions}>
-                  <Text style={styles.transactionAmount}>- ₹{expense.amount}</Text>
-                  <TouchableOpacity
-                    style={styles.deleteButton}
-                    onPress={() => handleDeleteExpense(expense.id)}
-                  >
-                    <Text style={styles.deleteButtonText}>✕</Text>
-                  </TouchableOpacity>
-                </View>
-              </TouchableOpacity>
-            ))}
+                    <TouchableOpacity
+                      style={styles.deleteButton}
+                      onPress={() => handleDelete(t.id)}
+                    >
+                      <Text style={styles.deleteButtonText}>✕</Text>
+                    </TouchableOpacity>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
           </>
         )}
         scrollEnabled={true}
+        ListEmptyComponent={
+          (searchQuery || filters.dateFrom || filters.dateTo || filters.amountMin || filters.amountMax) ? (
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyIcon}>🔍</Text>
+              <Text style={styles.emptyTitle}>No results found</Text>
+              <Text style={styles.emptyText}>Try adjusting your search or filters</Text>
+            </View>
+          ) : null
+        }
       />
     </SafeAreaView>
   );
@@ -286,17 +295,15 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   balanceCard: {
-  backgroundColor: '#111827',
-  padding: 20,
-  borderRadius: 12,
-  marginBottom: 20,
-
-  elevation: 4,          // Android
-  shadowColor: '#000',   // iOS
-  shadowOpacity: 0.15,
-  shadowRadius: 6,
-},
-
+    backgroundColor: '#111827',
+    padding: 20,
+    borderRadius: 12,
+    marginBottom: 20,
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+  },
   balanceLabel: {
     color: '#9ca3af',
     fontSize: 14,
@@ -353,6 +360,26 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     elevation: 2,
   },
+  transactionIncome: {
+    borderLeftWidth: 3,
+    borderLeftColor: '#059669',
+  },
+  transactionLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  categoryDot: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  categoryDotIcon: {
+    fontSize: 20,
+  },
   transactionTitle: {
     fontSize: 16,
     fontWeight: '500',
@@ -364,7 +391,6 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   transactionAmount: {
-    color: '#ef4444',
     fontWeight: '600',
     fontSize: 16,
   },
@@ -394,6 +420,22 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     paddingHorizontal: 5,
   },
+  emptyState: {
+    alignItems: 'center',
+    paddingVertical: 40,
+  },
+  emptyIcon: {
+    fontSize: 48,
+    marginBottom: 12,
+  },
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#374151',
+    marginBottom: 4,
+  },
+  emptyText: {
+    fontSize: 14,
+    color: '#9ca3af',
+  },
 });
-
-
