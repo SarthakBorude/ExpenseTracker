@@ -21,10 +21,6 @@ export default function ProfileScreen() {
   const [memberSince, setMemberSince] = useState('');
 
   // Financial state
-  const [income, setIncome] = useState('20000');
-  const [editIncome, setEditIncome] = useState('20000');
-  const [isEditing, setIsEditing] = useState(false);
-
   const [budget, setBudget] = useState('0');
   const [editBudget, setEditBudget] = useState('0');
   const [isEditingBudget, setIsEditingBudget] = useState(false);
@@ -35,7 +31,6 @@ export default function ProfileScreen() {
 
   const [totalExpenses, setTotalExpenses] = useState(0);
   const [expenseCount, setExpenseCount] = useState(0);
-  const [totalIncome, setTotalIncome] = useState(0);
   const [incomeCount, setIncomeCount] = useState(0);
 
   useEffect(() => {
@@ -50,7 +45,6 @@ export default function ProfileScreen() {
 
   const loadAllSettings = async () => {
     try {
-      // Load user profile
       const savedName = await database.getSetting('user_name');
       if (savedName) {
         setUserName(savedName);
@@ -75,13 +69,6 @@ export default function ProfileScreen() {
         })
       );
 
-      // Load financial settings
-      const savedIncome = await database.getSetting('monthly_income');
-      if (savedIncome) {
-        setIncome(savedIncome);
-        setEditIncome(savedIncome);
-      }
-
       const savedBudget = await database.getSetting('monthly_budget');
       if (savedBudget) {
         setBudget(savedBudget);
@@ -99,7 +86,6 @@ export default function ProfileScreen() {
       setExpenseCount(expStats.count);
 
       const incStats = await database.getIncomeStats();
-      setTotalIncome(incStats.total);
       setIncomeCount(incStats.count);
     } catch (error) {
       console.error('Failed to load settings:', error);
@@ -126,21 +112,6 @@ export default function ProfileScreen() {
   };
 
   // Financial saves
-  const handleSaveIncome = async () => {
-    if (!editIncome || isNaN(Number(editIncome))) {
-      Alert.alert('Error', 'Please enter a valid income amount');
-      return;
-    }
-    try {
-      await database.setSetting('monthly_income', editIncome);
-      setIncome(editIncome);
-      setIsEditing(false);
-      Alert.alert('Success', 'Monthly income updated!');
-    } catch (error) {
-      Alert.alert('Error', 'Failed to save income');
-    }
-  };
-
   const handleSaveBudget = async () => {
     if (!editBudget || isNaN(Number(editBudget))) {
       Alert.alert('Error', 'Please enter a valid budget amount');
@@ -173,8 +144,8 @@ export default function ProfileScreen() {
 
   const handleClearAllExpenses = () => {
     Alert.alert(
-      'Clear All Expenses',
-      'This will permanently delete ALL expenses. This cannot be undone!',
+      'Clear All Data',
+      'This will permanently delete ALL transactions (income & expenses). This cannot be undone!',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -185,9 +156,10 @@ export default function ProfileScreen() {
               await database.clearAllExpenses();
               setTotalExpenses(0);
               setExpenseCount(0);
-              Alert.alert('Done', 'All expenses have been cleared');
+              setIncomeCount(0);
+              Alert.alert('Done', 'All data has been cleared');
             } catch (error) {
-              Alert.alert('Error', 'Failed to clear expenses');
+              Alert.alert('Error', 'Failed to clear data');
             }
           },
         },
@@ -200,9 +172,6 @@ export default function ProfileScreen() {
       setEditName(userName);
       setEditEmail(userEmail);
       setIsEditingProfile(false);
-    } else if (type === 'income') {
-      setEditIncome(income);
-      setIsEditing(false);
     } else if (type === 'budget') {
       setEditBudget(budget);
       setIsEditingBudget(false);
@@ -215,7 +184,6 @@ export default function ProfileScreen() {
   // Derived values
   const budgetSpent = Number(budget) > 0 ? Math.round((totalExpenses / Number(budget)) * 100) : 0;
   const budgetRemaining = Number(budget) - totalExpenses;
-  const currentSavings = totalIncome - totalExpenses;
 
   // Avatar initials
   const getInitials = (name: string) => {
@@ -282,72 +250,10 @@ export default function ProfileScreen() {
         )}
       </View>
 
-      {/* ─── ACCOUNT SUMMARY ─── */}
-      <View style={styles.summarySection}>
-        <Text style={styles.sectionTitle}>Account Summary</Text>
-        <View style={styles.summaryRow}>
-          <View style={[styles.summaryCard, { backgroundColor: '#ecfdf5' }]}>
-            <Text style={styles.summaryIcon}>💰</Text>
-            <Text style={styles.summaryValue}>₹{Math.round(totalIncome).toLocaleString('en-IN')}</Text>
-            <Text style={styles.summaryLabel}>Income</Text>
-          </View>
-          <View style={[styles.summaryCard, { backgroundColor: '#fef2f2' }]}>
-            <Text style={styles.summaryIcon}>🛒</Text>
-            <Text style={[styles.summaryValue, { color: '#ef4444' }]}>₹{Math.round(totalExpenses).toLocaleString('en-IN')}</Text>
-            <Text style={styles.summaryLabel}>Spent</Text>
-          </View>
-          <View style={[styles.summaryCard, { backgroundColor: '#eff6ff' }]}>
-            <Text style={styles.summaryIcon}>📊</Text>
-            <Text style={[styles.summaryValue, { color: currentSavings >= 0 ? '#059669' : '#ef4444' }]}>
-              ₹{Math.abs(Math.round(currentSavings)).toLocaleString('en-IN')}
-            </Text>
-            <Text style={styles.summaryLabel}>Savings</Text>
-          </View>
-        </View>
-      </View>
-
       {/* ─── FINANCIAL SETTINGS ─── */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Financial Settings</Text>
-
-        {/* Income Row */}
         <View style={styles.menuCard}>
-          <TouchableOpacity
-            style={styles.menuRow}
-            onPress={() => setIsEditing(!isEditing)}
-          >
-            <View style={[styles.menuIcon, { backgroundColor: '#ecfdf5' }]}>
-              <Text style={styles.menuIconText}>💵</Text>
-            </View>
-            <View style={styles.menuContent}>
-              <Text style={styles.menuLabel}>Monthly Income</Text>
-              <Text style={styles.menuValue}>₹{Number(income).toLocaleString('en-IN')}</Text>
-            </View>
-            <Text style={styles.chevron}>{isEditing ? '▼' : '▶'}</Text>
-          </TouchableOpacity>
-
-          {isEditing && (
-            <View style={styles.expandedEdit}>
-              <TextInput
-                placeholder="Enter monthly income"
-                keyboardType="numeric"
-                style={styles.input}
-                value={editIncome}
-                onChangeText={setEditIncome}
-              />
-              <View style={styles.buttonGroup}>
-                <TouchableOpacity style={[styles.button, styles.saveButton]} onPress={handleSaveIncome}>
-                  <Text style={styles.buttonText}>Save</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={[styles.button, styles.cancelButton]} onPress={() => handleCancel('income')}>
-                  <Text style={styles.cancelButtonText}>Cancel</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
-
-          <View style={styles.menuDivider} />
-
           {/* Budget Row */}
           <TouchableOpacity
             style={styles.menuRow}
@@ -387,7 +293,7 @@ export default function ProfileScreen() {
             </View>
           )}
 
-          {/* Budget progress bar if budget is set */}
+          {/* Budget progress bar */}
           {Number(budget) > 0 && !isEditingBudget && (
             <View style={styles.budgetProgress}>
               <View style={styles.progressBar}>
@@ -453,27 +359,17 @@ export default function ProfileScreen() {
 
       {/* ─── DATA & PRIVACY ─── */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Data & Privacy</Text>
+        <Text style={styles.sectionTitle}>Data Management</Text>
         <View style={styles.menuCard}>
           <View style={styles.menuRow}>
-            <View style={[styles.menuIcon, { backgroundColor: '#fef2f2' }]}>
-              <Text style={styles.menuIconText}>📦</Text>
+            <View style={[styles.menuIcon, { backgroundColor: '#ecfdf5' }]}>
+              <Text style={styles.menuIconText}>📊</Text>
             </View>
             <View style={styles.menuContent}>
-              <Text style={styles.menuLabel}>Total Expenses Logged</Text>
-              <Text style={styles.menuValue}>{expenseCount} transactions</Text>
-            </View>
-          </View>
-
-          <View style={styles.menuDivider} />
-
-          <View style={styles.menuRow}>
-            <View style={[styles.menuIcon, { backgroundColor: '#fef2f2' }]}>
-              <Text style={styles.menuIconText}>💸</Text>
-            </View>
-            <View style={styles.menuContent}>
-              <Text style={styles.menuLabel}>Total Amount Spent</Text>
-              <Text style={[styles.menuValue, { color: '#ef4444' }]}>₹{Math.round(totalExpenses).toLocaleString('en-IN')}</Text>
+              <Text style={styles.menuLabel}>Total Transactions</Text>
+              <Text style={styles.menuValue}>
+                {expenseCount + incomeCount} ({expenseCount} expenses, {incomeCount} income)
+              </Text>
             </View>
           </View>
 
@@ -483,19 +379,9 @@ export default function ProfileScreen() {
             <View style={[styles.menuIcon, { backgroundColor: '#fee2e2' }]}>
               <Text style={styles.menuIconText}>🗑️</Text>
             </View>
-            <Text style={styles.deleteText}>Clear All Expenses</Text>
+            <Text style={styles.deleteText}>Clear All Data</Text>
           </TouchableOpacity>
         </View>
-      </View>
-
-      {/* ─── QUICK TIPS ─── */}
-      <View style={styles.tipsCard}>
-        <Text style={styles.tipsTitle}>💡 Quick Tips</Text>
-        <Text style={styles.tipsText}>
-          • Set a budget to track your spending limits{'\n'}
-          • Set a savings goal to ensure you save each month{'\n'}
-          • Monitor your balance to stay financially healthy
-        </Text>
       </View>
 
       {/* ─── APP FOOTER ─── */}
@@ -646,37 +532,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 
-  // ── Account Summary ──
-  summarySection: {
-    paddingHorizontal: 20,
-    marginTop: 20,
-  },
-  summaryRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  summaryCard: {
-    flex: 1,
-    borderRadius: 14,
-    padding: 14,
-    alignItems: 'center',
-  },
-  summaryIcon: {
-    fontSize: 22,
-    marginBottom: 6,
-  },
-  summaryValue: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#059669',
-    marginBottom: 2,
-  },
-  summaryLabel: {
-    fontSize: 11,
-    color: '#6b7280',
-    fontWeight: '500',
-  },
-
   // ── Sections ──
   section: {
     paddingHorizontal: 20,
@@ -821,28 +676,6 @@ const styles = StyleSheet.create({
     color: '#ef4444',
     fontSize: 14,
     fontWeight: '600',
-  },
-
-  // ── Tips Card ──
-  tipsCard: {
-    marginHorizontal: 20,
-    marginTop: 24,
-    backgroundColor: '#eff6ff',
-    borderLeftWidth: 4,
-    borderLeftColor: '#2563eb',
-    borderRadius: 12,
-    padding: 16,
-  },
-  tipsTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#1e40af',
-    marginBottom: 8,
-  },
-  tipsText: {
-    fontSize: 13,
-    color: '#1e40af',
-    lineHeight: 20,
   },
 
   // ── Footer ──

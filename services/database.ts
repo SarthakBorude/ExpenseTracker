@@ -142,6 +142,55 @@ export async function getIncomeStats(): Promise<{ total: number; count: number }
     return row ?? { total: 0, count: 0 };
 }
 
+export async function getMonthlyTransactions(month: string, type?: TransactionType): Promise<Expense[]> {
+    // month format: '2026-03'
+    const query = type
+        ? "SELECT * FROM expenses WHERE date LIKE ? AND type = ? ORDER BY date DESC, id DESC"
+        : "SELECT * FROM expenses WHERE date LIKE ? ORDER BY date DESC, id DESC";
+    const params = type ? [`${month}%`, type] : [`${month}%`];
+    return await getDb().getAllAsync<Expense>(query, params);
+}
+
+export async function getCategoryBreakdown(
+    month: string,
+    type: TransactionType = 'expense',
+): Promise<{ category: string; total: number }[]> {
+    return await getDb().getAllAsync<{ category: string; total: number }>(
+        "SELECT category, SUM(amount) as total FROM expenses WHERE date LIKE ? AND type = ? GROUP BY category ORDER BY total DESC",
+        [`${month}%`, type],
+    );
+}
+
+export async function getMonthlyTotals(
+    months: number = 6,
+): Promise<{ month: string; income: number; expense: number }[]> {
+    // Get totals for the last N months
+    const results: { month: string; income: number; expense: number }[] = [];
+    const now = new Date();
+
+    for (let i = 0; i < months; i++) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        const monthStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+
+        const incRow = await getDb().getFirstAsync<{ total: number }>(
+            "SELECT COALESCE(SUM(amount), 0) as total FROM expenses WHERE date LIKE ? AND type = 'income'",
+            [`${monthStr}%`],
+        );
+        const expRow = await getDb().getFirstAsync<{ total: number }>(
+            "SELECT COALESCE(SUM(amount), 0) as total FROM expenses WHERE date LIKE ? AND type = 'expense'",
+            [`${monthStr}%`],
+        );
+
+        results.push({
+            month: monthStr,
+            income: incRow?.total ?? 0,
+            expense: expRow?.total ?? 0,
+        });
+    }
+
+    return results.reverse(); // oldest first
+}
+
 export async function clearAllExpenses(): Promise<void> {
     await getDb().runAsync('DELETE FROM expenses');
 }
