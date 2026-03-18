@@ -11,6 +11,17 @@ import {
   View,
 } from 'react-native';
 
+const USER_TYPE_LABELS: Record<string, { label: string; icon: string }> = {
+  student:    { label: 'Student',              icon: '🎓' },
+  working:    { label: 'Working Professional',  icon: '💼' },
+  freelancer: { label: 'Freelancer',            icon: '💻' },
+  business:   { label: 'Business Owner',        icon: '🏢' },
+  homemaker:  { label: 'Homemaker',             icon: '🏠' },
+  retired:    { label: 'Retired',               icon: '🌴' },
+  unemployed: { label: 'Unemployed',            icon: '🔍' },
+  other:      { label: 'Other',                 icon: '✨' },
+};
+
 export default function ProfileScreen() {
   // User profile state
   const [userName, setUserName] = useState('User');
@@ -19,8 +30,13 @@ export default function ProfileScreen() {
   const [editEmail, setEditEmail] = useState('user@example.com');
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [memberSince, setMemberSince] = useState('');
+  const [userType, setUserType] = useState('');
 
   // Financial state
+  const [monthlyIncome, setMonthlyIncome] = useState('0');
+  const [editMonthlyIncome, setEditMonthlyIncome] = useState('0');
+  const [isEditingMonthlyIncome, setIsEditingMonthlyIncome] = useState(false);
+
   const [budget, setBudget] = useState('0');
   const [editBudget, setEditBudget] = useState('0');
   const [isEditingBudget, setIsEditingBudget] = useState(false);
@@ -62,12 +78,21 @@ export default function ProfileScreen() {
         savedMemberSince = new Date().toISOString();
         await database.setSetting('member_since', savedMemberSince);
       }
+      const savedType = await database.getSetting('user_type');
+      if (savedType) setUserType(savedType);
+
       setMemberSince(
         new Date(savedMemberSince).toLocaleDateString('en-IN', {
           month: 'long',
           year: 'numeric',
         })
       );
+
+      const savedIncome = await database.getSetting('monthly_income');
+      if (savedIncome) {
+        setMonthlyIncome(savedIncome);
+        setEditMonthlyIncome(savedIncome);
+      }
 
       const savedBudget = await database.getSetting('monthly_budget');
       if (savedBudget) {
@@ -127,6 +152,21 @@ export default function ProfileScreen() {
     }
   };
 
+  const handleSaveMonthlyIncome = async () => {
+    if (!editMonthlyIncome || isNaN(Number(editMonthlyIncome))) {
+      Alert.alert('Error', 'Please enter a valid income amount');
+      return;
+    }
+    try {
+      await database.setSetting('monthly_income', editMonthlyIncome);
+      setMonthlyIncome(editMonthlyIncome);
+      setIsEditingMonthlyIncome(false);
+      Alert.alert('Success', 'Monthly income updated!');
+    } catch (error) {
+      Alert.alert('Error', 'Failed to save monthly income');
+    }
+  };
+
   const handleSaveSavingsGoal = async () => {
     if (!editSavingsGoal || isNaN(Number(editSavingsGoal))) {
       Alert.alert('Error', 'Please enter a valid savings goal');
@@ -172,6 +212,9 @@ export default function ProfileScreen() {
       setEditName(userName);
       setEditEmail(userEmail);
       setIsEditingProfile(false);
+    } else if (type === 'income') {
+      setEditMonthlyIncome(monthlyIncome);
+      setIsEditingMonthlyIncome(false);
     } else if (type === 'budget') {
       setEditBudget(budget);
       setIsEditingBudget(false);
@@ -208,6 +251,13 @@ export default function ProfileScreen() {
           <View style={styles.profileInfo}>
             <Text style={styles.profileName}>{userName}</Text>
             <Text style={styles.profileEmail}>{userEmail}</Text>
+            {userType && USER_TYPE_LABELS[userType] && (
+              <View style={styles.userTypeBadge}>
+                <Text style={styles.userTypeBadgeText}>
+                  {USER_TYPE_LABELS[userType].icon} {USER_TYPE_LABELS[userType].label}
+                </Text>
+              </View>
+            )}
             <View style={styles.memberRow}>
               <Text style={styles.memberLabel}>📅 Member since {memberSince}</Text>
             </View>
@@ -254,6 +304,47 @@ export default function ProfileScreen() {
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Financial Settings</Text>
         <View style={styles.menuCard}>
+          {/* Monthly Income Row */}
+          <TouchableOpacity
+            style={styles.menuRow}
+            onPress={() => setIsEditingMonthlyIncome(!isEditingMonthlyIncome)}
+          >
+            <View style={[styles.menuIcon, { backgroundColor: '#dcfce7' }]}>
+              <Text style={styles.menuIconText}>💰</Text>
+            </View>
+            <View style={styles.menuContent}>
+              <Text style={styles.menuLabel}>Monthly Income</Text>
+              <Text style={styles.menuValue}>
+                {Number(monthlyIncome) > 0
+                  ? `₹${Number(monthlyIncome).toLocaleString('en-IN')}`
+                  : 'Not set'}
+              </Text>
+            </View>
+            <Text style={styles.chevron}>{isEditingMonthlyIncome ? '▼' : '▶'}</Text>
+          </TouchableOpacity>
+
+          {isEditingMonthlyIncome && (
+            <View style={styles.expandedEdit}>
+              <TextInput
+                placeholder="Enter monthly income"
+                keyboardType="numeric"
+                style={styles.input}
+                value={editMonthlyIncome}
+                onChangeText={setEditMonthlyIncome}
+              />
+              <View style={styles.buttonGroup}>
+                <TouchableOpacity style={[styles.button, styles.saveButton]} onPress={handleSaveMonthlyIncome}>
+                  <Text style={styles.buttonText}>Save</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.button, styles.cancelButton]} onPress={() => handleCancel('income')}>
+                  <Text style={styles.cancelButtonText}>Cancel</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
+          <View style={styles.menuDivider} />
+
           {/* Budget Row */}
           <TouchableOpacity
             style={styles.menuRow}
@@ -454,6 +545,20 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#9ca3af',
     marginBottom: 10,
+  },
+  userTypeBadge: {
+    backgroundColor: 'rgba(37, 99, 235, 0.2)',
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 12,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.3)',
+  },
+  userTypeBadgeText: {
+    color: '#93c5fd',
+    fontSize: 12,
+    fontWeight: '600',
   },
   memberRow: {
     flexDirection: 'row',

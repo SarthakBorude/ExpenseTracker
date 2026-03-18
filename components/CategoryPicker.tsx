@@ -52,6 +52,14 @@ export default function CategoryPicker({ selectedId, onSelect, type = 'expense' 
             return;
         }
 
+        const duplicate = allCategories.find(
+            (c) => c.name.toLowerCase() === trimmed.toLowerCase()
+        );
+        if (duplicate) {
+            Alert.alert('Duplicate Category', `A category named "${duplicate.name}" already exists.`);
+            return;
+        }
+
         const newCat: Category = {
             id: `custom_${Date.now()}`,
             name: trimmed,

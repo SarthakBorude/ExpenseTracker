@@ -2,6 +2,7 @@ import AiInsightsCard from '@/components/AiInsightsCard';
 import SearchFilterBar, { Filters } from '@/components/SearchFilterBar';
 import { ALL_DEFAULT_CATEGORIES, Category, getAllCategories } from '@/constants/categories';
 import * as database from '@/services/database';
+import { getSetting } from '@/services/database';
 import { Expense } from '@/types/expense';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
@@ -19,6 +20,7 @@ export default function HomeScreen() {
   const [transactions, setTransactions] = useState<Expense[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [allCategories, setAllCategories] = useState<Category[]>(ALL_DEFAULT_CATEGORIES);
+  const [monthlyIncome, setMonthlyIncome] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [filters, setFilters] = useState<Filters>({
     dateFrom: null,
@@ -27,10 +29,11 @@ export default function HomeScreen() {
     amountMax: '',
   });
 
-  // Compute income/expense/balance from actual transactions
-  const totalIncome = transactions
+  // Compute income/expense/balance from actual transactions + base monthly income
+  const transactionIncome = transactions
     .filter((t) => t.type === 'income')
     .reduce((sum, t) => sum + t.amount, 0);
+  const totalIncome = monthlyIncome + transactionIncome;
   const totalExpense = transactions
     .filter((t) => t.type === 'expense' || !t.type)
     .reduce((sum, t) => sum + t.amount, 0);
@@ -41,6 +44,12 @@ export default function HomeScreen() {
     try {
       const all = await database.getAllTransactions();
       setTransactions(all);
+
+      // Load base monthly income from settings
+      const savedIncome = await getSetting('monthly_income');
+      if (savedIncome && !isNaN(Number(savedIncome))) {
+        setMonthlyIncome(Number(savedIncome));
+      }
     } catch (error) {
       console.error('Failed to load transactions:', error);
     } finally {

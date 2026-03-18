@@ -41,7 +41,7 @@ export default function EditExpense() {
     if (params?.note) setNote(params.note as string);
     if (params?.category) setCategoryId(params.category as string);
     if (params?.type) setTransactionType(params.type as TransactionType);
-  }, [params]);
+  }, [params?.id]);
 
   const handleDateChange = (_: any, selectedDate: any) => {
     setShowDatePicker(false);
